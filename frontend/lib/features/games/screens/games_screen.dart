@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../core/session/user_session.dart';
 import '../../../data/services/match_service.dart';
 import '../../../data/services/play_invite_service.dart';
+import '../../invites/invite_order.dart';
 
 class GamesScreen extends StatefulWidget {
-  const GamesScreen({super.key});
+  const GamesScreen({super.key, this.inviteChanges});
+
+  final Listenable? inviteChanges;
 
   @override
   State<GamesScreen> createState() => _GamesScreenState();
@@ -22,17 +25,33 @@ class _GamesScreenState extends State<GamesScreen> {
 
   bool loading = true;
   bool loadingFriends = false;
-  bool loadingInvites = true;
+  int _inviteRead = 0;
   String? error;
-  String? invitesError;
   String? selectedGameTitle;
   int? selectedGameId;
+  dynamic selectedGame;
 
   @override
   void initState() {
     super.initState();
+    widget.inviteChanges?.addListener(loadInvites);
     loadGames();
     loadInvites();
+  }
+
+  @override
+  void didUpdateWidget(covariant GamesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.inviteChanges == widget.inviteChanges) return;
+    oldWidget.inviteChanges?.removeListener(loadInvites);
+    widget.inviteChanges?.addListener(loadInvites);
+    loadInvites();
+  }
+
+  @override
+  void dispose() {
+    widget.inviteChanges?.removeListener(loadInvites);
+    super.dispose();
   }
 
   Future<void> loadGames() async {
@@ -48,13 +67,14 @@ class _GamesScreenState extends State<GamesScreen> {
 
     try {
       final data = await matchService.getCompatibleGames(userId: userId);
-
+      if (!mounted) return;
       setState(() {
         games = sortCompatibleGames(data);
         loading = false;
         error = null;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
         error =
             "Não foi possível carregar jogos compatíveis. Verifique se o backend está rodando.";
@@ -66,30 +86,31 @@ class _GamesScreenState extends State<GamesScreen> {
   Future<void> loadInterestedFriends(dynamic game) async {
     final userId = UserSession.userId;
     if (userId == null) return;
-
+    final gameId = game['gameId'];
     setState(() {
       loadingFriends = true;
       selectedGameTitle = game['gameTitle'] ?? "Jogo";
-      selectedGameId = game['gameId'];
+      selectedGameId = gameId;
+      selectedGame = game;
       selectedFriends = [];
     });
 
     try {
       final data = await matchService.getInterestedFriends(
         userId: userId,
-        gameId: game['gameId'],
+        gameId: gameId,
       );
 
+      if (!mounted || selectedGameId != gameId) return;
       setState(() {
         selectedFriends = data;
         loadingFriends = false;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted || selectedGameId != gameId) return;
       setState(() {
         loadingFriends = false;
       });
-
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Não foi possível buscar amigos interessados."),
@@ -102,6 +123,7 @@ class _GamesScreenState extends State<GamesScreen> {
     setState(() {
       selectedGameTitle = null;
       selectedGameId = null;
+      selectedGame = null;
       selectedFriends = [];
       loadingFriends = false;
     });
@@ -109,39 +131,31 @@ class _GamesScreenState extends State<GamesScreen> {
 
   Future<void> loadInvites() async {
     final userId = UserSession.userId;
-
-    if (userId == null) {
-      setState(() {
-        invitesError = "Usuário não logado";
-        loadingInvites = false;
-      });
-      return;
-    }
-
+    if (userId == null) return;
+    final read = ++_inviteRead;
     try {
-      final received = await playInviteService.getReceivedInvites(userId);
-      final sent = await playInviteService.getSentInvites(userId);
-
+      final [received, sent] = await Future.wait([
+        playInviteService.getReceivedInvites(userId),
+        playInviteService.getSentInvites(userId),
+      ]);
+      if (!mounted || read != _inviteRead) return;
       setState(() {
-        receivedInvites = sortInvitesByStatus(received);
-        sentInvites = sortInvitesByStatus(sent);
-        invitesError = null;
-        loadingInvites = false;
+        receivedInvites = _sortInvites(received);
+        sentInvites = _sortInvites(sent);
       });
-    } catch (e) {
-      setState(() {
-        invitesError = "Não foi possível carregar convites.";
-        loadingInvites = false;
-      });
+    } catch (_) {
+      // A falha na consulta de convites não impede ver os jogos em comum.
     }
   }
 
+  List<dynamic> _sortInvites(List<dynamic> invites) => [...invites]
+    ..sort((a, b) => comparePlayInviteStatuses(a['status'], b['status']));
+
   Future<void> sendPlayInvite(dynamic friend) async {
-    final senderId = UserSession.userId;
     final gameId = selectedGameId;
     final receiverId = friend['friendId'];
 
-    if (senderId == null || gameId == null || receiverId == null) {
+    if (gameId == null || receiverId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Não foi possível enviar o convite.")),
       );
@@ -150,7 +164,6 @@ class _GamesScreenState extends State<GamesScreen> {
 
     try {
       await playInviteService.sendInvite(
-        senderId: senderId,
         receiverId: receiverId,
         gameId: gameId,
       );
@@ -192,48 +205,6 @@ class _GamesScreenState extends State<GamesScreen> {
     return null;
   }
 
-  String inviteStatusText(String? status) {
-    switch (status) {
-      case "ACCEPTED":
-        return "Aceito";
-      case "REJECTED":
-        return "Recusado";
-      case "PENDING":
-      default:
-        return "Pendente";
-    }
-  }
-
-  List<dynamic> sortInvitesByStatus(List<dynamic> invites) {
-    final sortedInvites = List<dynamic>.from(invites);
-
-    sortedInvites.sort((first, second) {
-      final firstPriority = inviteStatusPriority(first['status']);
-      final secondPriority = inviteStatusPriority(second['status']);
-
-      return firstPriority.compareTo(secondPriority);
-    });
-
-    return sortedInvites;
-  }
-
-  int inviteStatusPriority(String? status) {
-    switch (status) {
-      case "ACCEPTED":
-        return 0;
-      case "PENDING":
-        return 1;
-      case "REJECTED":
-        return 2;
-      default:
-        return 3;
-    }
-  }
-
-  String inviteCardStatusText(String? status) {
-    return "Status: ${inviteStatusText(status)}";
-  }
-
   String inviteActionStatusText(String? status) {
     switch (status) {
       case "ACCEPTED":
@@ -243,46 +214,6 @@ class _GamesScreenState extends State<GamesScreen> {
       case "PENDING":
       default:
         return "Convite enviado";
-    }
-  }
-
-  Future<void> acceptInvite(dynamic invite) async {
-    final inviteId = invite['id'];
-    if (inviteId == null) return;
-
-    try {
-      await playInviteService.acceptInvite(inviteId);
-      await loadInvites();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Convite para jogar aceito.")),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Não foi possível aceitar o convite.")),
-      );
-    }
-  }
-
-  Future<void> rejectInvite(dynamic invite) async {
-    final inviteId = invite['id'];
-    if (inviteId == null) return;
-
-    try {
-      await playInviteService.rejectInvite(inviteId);
-      await loadInvites();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Convite para jogar recusado.")),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Não foi possível recusar o convite.")),
-      );
     }
   }
 
@@ -304,32 +235,15 @@ class _GamesScreenState extends State<GamesScreen> {
       );
     }
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          toolbarHeight: 0,
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: "Compatíveis"),
-              Tab(text: "Convites"),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            compatibleGamesTab(),
-            invitesTab(),
-          ],
-        ),
-      ),
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: compatibleGamesTab(),
     );
   }
 
   Widget compatibleGamesTab() {
     return RefreshIndicator(
-      onRefresh: loadGames,
+      onRefresh: () async => Future.wait([loadGames(), loadInvites()]),
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -360,33 +274,6 @@ class _GamesScreenState extends State<GamesScreen> {
     );
   }
 
-  Widget invitesTab() {
-    if (loadingInvites) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    return RefreshIndicator(
-      onRefresh: loadInvites,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (invitesError != null) emptyText(invitesError!),
-          sectionTitle("Recebidos"),
-          if (receivedInvites.isEmpty)
-            emptyText("Nenhum convite recebido no momento.")
-          else
-            ...receivedInvites.map((invite) => receivedInviteTile(invite)),
-          const SizedBox(height: 16),
-          sectionTitle("Enviados"),
-          if (sentInvites.isEmpty)
-            emptyText("Nenhum convite enviado ainda.")
-          else
-            ...sentInvites.map((invite) => sentInviteTile(invite)),
-        ],
-      ),
-    );
-  }
-
   Widget gameTile(dynamic game) {
     final compatibleFriends = game['compatibleFriendsCount'] ?? 0;
     final favoriteFriends = game['favoriteFriendsCount'] ?? 0;
@@ -412,7 +299,7 @@ class _GamesScreenState extends State<GamesScreen> {
           style: const TextStyle(color: Colors.white),
         ),
         subtitle: Text(
-          interestSummary(compatibleFriends, favoriteFriends),
+          compatibleGameInterestSummary(compatibleFriends, favoriteFriends),
           style: const TextStyle(color: Colors.white70),
         ),
         trailing: const Icon(Icons.chevron_right, color: Colors.white70),
@@ -440,22 +327,6 @@ class _GamesScreenState extends State<GamesScreen> {
     return sortedGames;
   }
 
-  String interestSummary(int compatibleFriends, int favoriteFriends) {
-    final interestedText = compatibleFriends == 1
-        ? "1 amigo interessado"
-        : "$compatibleFriends amigos interessados";
-
-    if (favoriteFriends <= 0) {
-      return interestedText;
-    }
-
-    final favoriteText = favoriteFriends == 1
-        ? "1 quer jogar"
-        : "$favoriteFriends querem jogar";
-
-    return "$interestedText\n$favoriteText";
-  }
-
   Widget interestedFriendsSection() {
     if (selectedGameTitle == null) {
       return emptyText(
@@ -477,7 +348,13 @@ class _GamesScreenState extends State<GamesScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        sectionTitle("Amigos interessados em $selectedGameTitle"),
+        if (selectedGame != null)
+          GameDetailHeader(
+            title: selectedGame['gameTitle'] ?? "Jogo",
+            imageUrl: selectedGame['imageUrl'] ?? "",
+            compatibleFriends: selectedGame['compatibleFriendsCount'] ?? 0,
+            favoriteFriends: selectedGame['favoriteFriendsCount'] ?? 0,
+          ),
         if (selectedFriends.isEmpty)
           emptyText(
             "Nenhum amigo interessado encontrado para este jogo.\nConvites poderão aparecer quando amigos também demonstrarem interesse.",
@@ -532,81 +409,6 @@ class _GamesScreenState extends State<GamesScreen> {
     );
   }
 
-  Widget receivedInviteTile(dynamic invite) {
-    final status = invite['status'] ?? "PENDING";
-    final isPending = status == "PENDING";
-
-    return Card(
-      color: const Color(0xFF1E1E1E),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: ListTile(
-        leading: inviteImage(invite),
-        title: Text(
-          invite['gameTitle'] ?? "Jogo",
-          style: const TextStyle(color: Colors.white),
-        ),
-        subtitle: Text(
-          "De: ${invite['senderName'] ?? 'Amigo'}\n${inviteCardStatusText(status)}",
-          style: const TextStyle(color: Colors.white70),
-        ),
-        trailing: isPending
-            ? Wrap(
-                spacing: 4,
-                children: [
-                  TextButton(
-                    onPressed: () => acceptInvite(invite),
-                    child: const Text("Aceitar"),
-                  ),
-                  TextButton(
-                    onPressed: () => rejectInvite(invite),
-                    child: const Text("Recusar"),
-                  ),
-                ],
-              )
-            : Text(
-                inviteStatusText(status),
-                style: const TextStyle(color: Colors.white70),
-              ),
-      ),
-    );
-  }
-
-  Widget sentInviteTile(dynamic invite) {
-    return Card(
-      color: const Color(0xFF1E1E1E),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: ListTile(
-        leading: inviteImage(invite),
-        title: Text(
-          invite['gameTitle'] ?? "Jogo",
-          style: const TextStyle(color: Colors.white),
-        ),
-        subtitle: Text(
-          "Para: ${invite['receiverName'] ?? 'Amigo'}",
-          style: const TextStyle(color: Colors.white70),
-        ),
-        trailing: Text(
-          inviteStatusText(invite['status']),
-          style: const TextStyle(color: Colors.white70),
-        ),
-      ),
-    );
-  }
-
-  Widget inviteImage(dynamic invite) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        invite['gameImageUrl'] ?? "",
-        width: 52,
-        height: 52,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) =>
-            const Icon(Icons.games, color: Colors.white),
-      ),
-    );
-  }
-
   Widget sectionTitle(String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -629,3 +431,94 @@ class _GamesScreenState extends State<GamesScreen> {
   }
 }
 
+String compatibleGameInterestSummary(
+  int compatibleFriends,
+  int favoriteFriends, {
+  String separator = "\n",
+}) {
+  final interestedText = compatibleFriends == 1
+      ? "1 amigo interessado"
+      : "$compatibleFriends amigos interessados";
+
+  if (favoriteFriends <= 0) {
+    return interestedText;
+  }
+
+  final favoriteText = favoriteFriends == 1
+      ? "1 quer jogar"
+      : "$favoriteFriends querem jogar";
+
+  return "$interestedText$separator$favoriteText";
+}
+
+class GameDetailHeader extends StatelessWidget {
+  final String title;
+  final String imageUrl;
+  final int compatibleFriends;
+  final int favoriteFriends;
+
+  const GameDetailHeader({
+    super.key,
+    required this.title,
+    required this.imageUrl,
+    required this.compatibleFriends,
+    required this.favoriteFriends,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.network(
+              imageUrl,
+              width: 56,
+              height: 56,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(
+                width: 56,
+                height: 56,
+                child: Icon(Icons.games, color: Colors.white70),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  compatibleGameInterestSummary(
+                    compatibleFriends,
+                    favoriteFriends,
+                    separator: " · ",
+                  ),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

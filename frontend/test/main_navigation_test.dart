@@ -20,7 +20,7 @@ void main() {
 
   tearDown(UserSession.clear);
 
-  testWidgets('cinco destinos conectam Avaliar, Jogos, Amigos, Convites e Perfil', (
+  testWidgets('cinco destinos conectam Avaliar, Jogos, Chat, Convites e Perfil', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -66,9 +66,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Portal 2'), findsOneWidget);
       expect(find.text('Curtido'), findsOneWidget);
-      await tester.tap(destination('Amigos'));
+      await tester.tap(destination('Chat'));
+      await tester.pumpAndSettle();
+      expect(destination('Amigos'), findsNothing);
+      await tester.tap(find.byTooltip('Amigos'));
       await tester.pumpAndSettle();
       expect(find.text('Solicitações'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(tester.widget<NavigationBar>(navigation).selectedIndex, 2);
       await tester.tap(destination('Perfil'));
       await tester.pumpAndSettle();
       expect(find.text('Favorito'), findsOneWidget);
@@ -83,7 +89,7 @@ void main() {
     });
   });
 
-  testWidgets('atalho de amigos e troca de aba durante carregamento', (tester) async {
+  testWidgets('fecha Amigos pelo atalho de Avaliar durante o carregamento', (tester) async {
     final pendingUsers = Completer<http.Response>();
     final api = ScreenTestApi((request) {
       if (request.url.path == '/users') return pendingUsers.future;
@@ -95,15 +101,63 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ver amigos'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(tester.state<NavigatorState>(find.byType(Navigator)).canPop(), isFalse);
-
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      expect(navigator.canPop(), isTrue);
+      navigator.pop();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Convites'));
       await tester.pumpAndSettle();
       pendingUsers.complete(jsonScreenResponse([]));
       await tester.pumpAndSettle();
       expect(find.text('Nenhum convite recebido no momento.'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('Chat vazio abre Amigos e Conversar abre uma conversa nova', (
+    tester,
+  ) async {
+    final api = friendsScreenApi(
+      acceptedFriends: [screenFriendship()],
+      override: (request) => switch (request.url.path) {
+        '/games' || '/ratings/user/$screenTestUserId' || '/chat/conversations' =>
+          jsonScreenResponse([]),
+        '/chat/with/$screenTestFriendId/messages' =>
+          jsonScreenResponse({'messages': [], 'nextBeforeId': null}),
+        _ => null,
+      },
+    );
+
+    await api.run(() async {
+      await tester.pumpWidget(const MaterialApp(home: MainNavigation()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Chat'),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver amigos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bia'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Conversar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bia'), findsOneWidget);
+      expect(
+        api.requests.any((request) =>
+            request.url.path == '/chat/with/$screenTestFriendId/messages'),
+        isTrue,
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Conversar'), findsOneWidget);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Ver amigos'), findsOneWidget);
     });
   });
 

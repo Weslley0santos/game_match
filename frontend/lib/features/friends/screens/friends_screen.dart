@@ -5,6 +5,7 @@ import '../../../data/services/friendship_service.dart';
 import '../../../data/services/match_service.dart';
 import '../../../data/services/play_invite_service.dart';
 import '../../../data/services/user_service.dart';
+import '../../chat/screens/chat_screen.dart';
 
 class FriendsScreen extends StatefulWidget {
   const FriendsScreen({super.key});
@@ -258,6 +259,18 @@ class _FriendsScreenState extends State<FriendsScreen> {
     });
   }
 
+  void openConversation() {
+    final friendId = selectedFriendId;
+    final friendName = selectedFriendName;
+    if (friendId == null || friendName == null) return;
+
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => ChatScreen(friendId: friendId, friendName: friendName),
+      ),
+    );
+  }
+
   Future<void> sendPlayInvite(dynamic match) async {
     final receiverId = selectedFriendId;
     final gameId = match['gameId'];
@@ -416,6 +429,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 onPressed: clearSelectedFriend,
                 icon: const Icon(Icons.arrow_back),
                 label: const Text("Voltar para amigos"),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: openConversation,
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Conversar'),
               ),
             ),
             matchesSection(),

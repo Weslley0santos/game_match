@@ -19,10 +19,9 @@ enum _SwipeRating {
 }
 
 class SwipeScreen extends StatefulWidget {
-  const SwipeScreen({super.key, this.onShowSharedGames, this.onShowFriends});
+  const SwipeScreen({super.key, this.onShowSharedGames});
 
   final VoidCallback? onShowSharedGames;
-  final VoidCallback? onShowFriends;
 
   @override
   State<SwipeScreen> createState() => _SwipeScreenState();
@@ -252,7 +251,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: widget.onShowFriends ?? () => openTab(MainTab.friends),
+                    onPressed: () => MainNavigation.openFriends(context),
                     child: const Text('Ver amigos'),
                   ),
                 ),
@@ -296,7 +295,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               SizedBox(
                 width: 220,
                 child: ElevatedButton(
-                  onPressed: widget.onShowFriends ?? () => openTab(MainTab.friends),
+                  onPressed: () => MainNavigation.openFriends(context),
                   child: const Text('Ver amigos'),
                 ),
               ),

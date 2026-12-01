@@ -26,6 +26,7 @@ Os fluxos abaixo foram identificados nas telas, serviços e controladores presen
 7. **Isolamento por usuário:** impedir acesso ou alteração de dados de outra conta nas rotas autenticadas.
 8. **Inicialização local:** iniciar frontend e backend com configurações válidas e informar indisponibilidades de banco/serviços externos. A inicialização é documentada; sua cobertura automatizada não foi confirmada.
 9. **Perfil e navegação:** conferir jogos avaliados e filtros da sessão atual, atualização ao retornar ao Perfil, logout e troca de conta. Abrir Convites diretamente na barra, inclusive quando Jogos em comum falhar. Verificar os atalhos de Avaliar e a troca de abas com uma requisição atrasada.
+10. **Chat entre amigos:** abrir pelo botão Conversar ou pela prévia no Chat, enviar texto e atualizar o histórico. Verificar paginação, reenvio sem duplicação, pausa das consultas em segundo plano e bloqueio de leitura ou envio quando a amizade deixa de estar aceita. Confirmar que uma terceira conta não recebe o histórico nem a prévia da conversa.
 
 ## Regras confirmadas de descoberta e compartilhamento
 

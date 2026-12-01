@@ -103,6 +103,37 @@ void main() {
     );
   });
 
+  test('RatingService.getMyRatedGames reads the token owner and decodes game fields', () async {
+    late http.Request sent;
+    final result = await http.runWithClient(
+      () => RatingService().getMyRatedGames(),
+      () => MockClient((request) async {
+        sent = request;
+        return http.Response(
+          jsonEncode([
+            {
+              'gameId': 34,
+              'gameTitle': 'Portal 2',
+              'type': 'FAVORITE',
+              'gameImageUrl': null,
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    expect(sent.method, 'GET');
+    expect(sent.url.path, '/ratings/me/games');
+    expect(sent.url.queryParameters, isEmpty);
+    expect(sent.headers['authorization'], 'Bearer contract-test-token');
+    expect(result, hasLength(1));
+    expect(result.single.id, 34);
+    expect(result.single.title, 'Portal 2');
+    expect(result.single.rating.apiValue, 'FAVORITE');
+    expect(result.single.imageUrl, isNull);
+  });
+
   const rating = {'id': 91, 'userId': 12, 'gameId': 34, 'type': 'LIKE'};
   const friendship = {
     'id': 56,

@@ -19,7 +19,10 @@ enum _SwipeRating {
 }
 
 class SwipeScreen extends StatefulWidget {
-  const SwipeScreen({super.key});
+  const SwipeScreen({super.key, this.onShowSharedGames, this.onShowFriends});
+
+  final VoidCallback? onShowSharedGames;
+  final VoidCallback? onShowFriends;
 
   @override
   State<SwipeScreen> createState() => _SwipeScreenState();
@@ -61,11 +64,11 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }
   }
 
-  void openTab(int index) {
+  void openTab(MainTab tab) {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => MainNavigation(initialIndex: index),
+        builder: (context) => MainNavigation(initialTab: tab),
       ),
     );
   }
@@ -241,7 +244,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => openTab(2),
+                    onPressed: widget.onShowSharedGames ?? () => openTab(MainTab.sharedGames),
                     child: const Text('Ver jogos compatíveis'),
                   ),
                 ),
@@ -249,7 +252,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => openTab(1),
+                    onPressed: widget.onShowFriends ?? () => openTab(MainTab.friends),
                     child: const Text('Ver amigos'),
                   ),
                 ),
@@ -285,7 +288,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               SizedBox(
                 width: 220,
                 child: ElevatedButton(
-                  onPressed: () => openTab(2),
+                  onPressed: widget.onShowSharedGames ?? () => openTab(MainTab.sharedGames),
                   child: const Text('Ver jogos compatíveis'),
                 ),
               ),
@@ -293,7 +296,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               SizedBox(
                 width: 220,
                 child: ElevatedButton(
-                  onPressed: () => openTab(1),
+                  onPressed: widget.onShowFriends ?? () => openTab(MainTab.friends),
                   child: const Text('Ver amigos'),
                 ),
               ),

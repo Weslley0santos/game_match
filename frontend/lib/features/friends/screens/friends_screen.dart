@@ -62,12 +62,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     try {
       final allUsers = await userService.getUsers();
+      if (!mounted) return;
       final friends = await friendshipService.getAcceptedFriends(userId);
       final pending = await friendshipService.getPendingRequests(userId);
       final received = await playInviteService.getReceivedInvites(userId);
       final sent = await playInviteService.getSentInvites(userId);
       final counts = await loadMatchCounts(userId, friends);
 
+      if (!mounted) return;
       setState(() {
         users = allUsers.where((user) => user['id'] != userId).toList();
         acceptedFriends = sortFriendsByMatchCount(friends, counts);
@@ -79,6 +81,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         error = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         error =
             "Não foi possível carregar amigos. Verifique se o backend está rodando.";
@@ -145,10 +148,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
   Future<void> sendRequest(int friendId) async {
     try {
       await friendshipService.sendRequest(friendId: friendId);
+      if (!mounted) return;
       setState(() {
         sentFriendRequestIds.add(friendId);
       });
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Solicitação de amizade enviada.")),
       );
@@ -225,16 +228,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
         friendId: friendId,
       );
 
+      if (!mounted || selectedFriendId != friendId) return;
       setState(() {
         selectedMatches = data;
         loadingMatches = false;
         matchCounts[friendId] = data.length;
       });
     } catch (e) {
+      if (!mounted || selectedFriendId != friendId) return;
       setState(() {
         loadingMatches = false;
       });
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -291,6 +295,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     final received = await playInviteService.getReceivedInvites(userId);
     final sent = await playInviteService.getSentInvites(userId);
 
+    if (!mounted) return;
     setState(() {
       receivedInvites = received;
       sentInvites = sent;

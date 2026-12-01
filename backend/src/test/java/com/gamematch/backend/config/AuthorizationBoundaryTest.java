@@ -90,6 +90,8 @@ class AuthorizationBoundaryTest {
     void deniesProtectedRouteWithoutToken() throws Exception {
         mockMvc.perform(get("/ratings/10"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/ratings/me/games"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -119,6 +121,20 @@ class AuthorizationBoundaryTest {
                 .andExpect(status().isForbidden());
 
         verify(ratingRepository, never()).findByUserId(2L);
+    }
+
+    @Test
+    void preservesLegacyRatingsByUserResponseContract() throws Exception {
+        Rating rating = new Rating(1L, 10L, RatingType.FAVORITE);
+        rating.setId(25L);
+        when(ratingRepository.findByUserId(1L)).thenReturn(List.of(rating));
+
+        mockMvc.perform(get("/ratings/user/1").header(HttpHeaders.AUTHORIZATION, "Bearer user-token"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].id").value(25))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].userId").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].gameId").value(10))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].type").value("FAVORITE"));
     }
 
     @Test
@@ -188,6 +204,23 @@ class AuthorizationBoundaryTest {
         );
         when(playInviteRepository.findById(10L)).thenReturn(Optional.of(invite));
 
+        mockMvc.perform(put("/play-invites/10/reject")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer user-token"))
+                .andExpect(status().isForbidden());
+
+        verify(playInviteRepository, never()).save(any(PlayInvite.class));
+    }
+
+    @Test
+    void blocksInviteSenderFromAcceptingOrRejectingOwnSentInvite() throws Exception {
+        PlayInvite invite = new PlayInvite(
+                user(1L), user(2L), new Game("Game", "Genre", "", null, 1L, List.of()), PlayInviteStatus.PENDING
+        );
+        when(playInviteRepository.findById(10L)).thenReturn(Optional.of(invite));
+
+        mockMvc.perform(put("/play-invites/10/accept")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer user-token"))
+                .andExpect(status().isForbidden());
         mockMvc.perform(put("/play-invites/10/reject")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer user-token"))
                 .andExpect(status().isForbidden());

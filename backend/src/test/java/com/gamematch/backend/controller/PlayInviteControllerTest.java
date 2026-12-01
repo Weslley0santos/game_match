@@ -150,6 +150,9 @@ class PlayInviteControllerTest {
         assertThatThrownBy(() -> controller.accept(10L))
                 .isInstanceOfSatisfying(ResponseStatusException.class, exception ->
                         assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> controller.reject(11L))
+                .isInstanceOfSatisfying(ResponseStatusException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
 
         verify(invites).save(accepted);
         verify(invites).save(rejected);
@@ -174,11 +177,23 @@ class PlayInviteControllerTest {
         List<PlayInviteResponse> sent = controller.getSent(2L);
         assertThat(sent).extracting(PlayInviteResponse::getId).containsExactly(sentInvite.getId());
         assertThat(sent).extracting(PlayInviteResponse::getReceiverId).containsExactly(3L);
+        assertThat(sent).extracting(PlayInviteResponse::getReceiverName).containsExactly("Receiver");
+        assertThat(sent).extracting(PlayInviteResponse::getSenderId).containsExactly(2L);
+        assertThat(sent).extracting(PlayInviteResponse::getSenderName).containsExactly("Sender");
+        assertThat(sent).extracting(PlayInviteResponse::getGameId).containsExactly(10L);
+        assertThat(sent).extracting(PlayInviteResponse::getGameTitle).containsExactly("Game 10");
+        assertThat(sent).extracting(PlayInviteResponse::getGameImageUrl).containsExactly("image.jpg");
         assertThat(sent).extracting(PlayInviteResponse::getStatus).containsExactly(PlayInviteStatus.PENDING);
 
         List<PlayInviteResponse> received = controller.getReceived(2L);
         assertThat(received).extracting(PlayInviteResponse::getId).containsExactly(receivedInvite.getId());
         assertThat(received).extracting(PlayInviteResponse::getSenderId).containsExactly(1L);
+        assertThat(received).extracting(PlayInviteResponse::getSenderName).containsExactly("Sender");
+        assertThat(received).extracting(PlayInviteResponse::getReceiverId).containsExactly(2L);
+        assertThat(received).extracting(PlayInviteResponse::getReceiverName).containsExactly("Receiver");
+        assertThat(received).extracting(PlayInviteResponse::getGameId).containsExactly(11L);
+        assertThat(received).extracting(PlayInviteResponse::getGameTitle).containsExactly("Game 11");
+        assertThat(received).extracting(PlayInviteResponse::getGameImageUrl).containsExactly("image.jpg");
         assertThat(received).extracting(PlayInviteResponse::getStatus).containsExactly(PlayInviteStatus.ACCEPTED);
     }
 

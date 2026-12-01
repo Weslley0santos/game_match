@@ -1,15 +1,16 @@
 # Backlog de implementações futuras
 
-Este backlog transforma as lacunas identificadas em tarefas executáveis. As funcionalidades principais já existem; a exceção é a possível interface administrativa Flutter, que ainda precisa ser confirmada antes de planejar testes de tela para ela.
+Este backlog transforma as lacunas identificadas em tarefas executáveis. A interface administrativa do catálogo no Flutter foi adiada por decisão de produto em 22/11/2026.
 
 O QA registrado em `reports/2026-10-25-suite-completa.md` cobriu cadastro/login, avaliações, amizades, compatibilidade e convites; catálogo/admin e isolamento entre contas ficaram parciais.
 
 ## Ordem sugerida
 
-1. **P1 — Testes de widget Flutter** para amizades, compatibilidade e convites concluídos; confirmar separadamente se haverá interface administrativa do catálogo.
+1. **P1 — Testes de widget Flutter** para amizades, compatibilidade e convites concluídos.
 2. **P1 — Validar persistência com PostgreSQL real** em ambiente isolado, começando por garantir provisionamento e limpeza seguros do banco `game_match_test` — concluído em 2026-11-18.
-3. **P2 — Completar QA manual** de catálogo/admin e isolamento entre contas, usando contas descartáveis e registrando apenas falhas, riscos ou decisões relevantes.
-4. **P3 — Preparar release Android** quando a distribuição for priorizada; identificar aplicativo e definir assinatura antes de configurar o build.
+3. **P2 — QA manual** de catálogo e isolamento concluído. A correção do estado de catálogo offline está registrada abaixo.
+4. **Integridade das avaliações** implementada e validada em `game_match_test` em 22/11/2026. Aplicação em outros ambientes fica para o respectivo ciclo de implantação.
+5. **Release Android e produção** adiados até a distribuição voltar a ser priorizada.
 
 ## Tarefas e critérios de conclusão
 
@@ -17,7 +18,7 @@ O QA registrado em `reports/2026-10-25-suite-completa.md` cobriu cadastro/login,
 
 - [x] Mapear estados e ações observáveis em `FriendsScreen` e `GamesScreen`, usando as telas e serviços atuais.
 - [x] Cobrir carregamento, erro, sucesso e listas vazias de amizades, compatibilidade e convites; cobrir busca, envio e resposta a solicitações/convites.
-- [ ] Confirmar com o responsável pelo produto se haverá uma interface administrativa Flutter. A inspeção não encontrou tela/fluxo de admin; manter essa cobertura pendente até a decisão de produto.
+- [x] Registrar decisão de produto sobre a interface administrativa Flutter. A tela e a cobertura correspondente ficam adiadas.
 - [x] Manter os testes em `frontend/test/`, usando `flutter_test` e `http/testing.dart` já disponíveis, sem chamadas de rede real.
 - [x] Executar `.\test.ps1` e atualizar o inventário: 70 testes Maven e 83 Flutter passaram em 2026-11-18.
 
@@ -30,7 +31,7 @@ Plano: [testes de widget Flutter](plans/2026-11-17-testes-widget-flutter.md).
 - [x] Exercitar persistência e recarga de usuários, jogos/plataformas, avaliações, amizade, convite e compatibilidade sem depender da IGDB.
 - [x] Executar testes direcionados duas vezes e a suíte agregada (70 Maven e 83 Flutter); atualizar inventário e plano com evidências.
 
-Limitação identificada: a migração atual não declara chaves estrangeiras em `ratings.user_id` e `ratings.game_id`. A integração valida persistência e regras de compatibilidade dessa tabela, mas não inventa uma constraint; avaliar a migração de integridade como tarefa separada antes de aplicá-la a dados existentes.
+As chaves estrangeiras de `ratings.user_id` e `ratings.game_id` foram adicionadas na V3. O diagnóstico de dados existentes e os ensaios de migração estão registrados no [plano de integridade referencial](plans/2026-11-22-integridade-referencial-avaliacoes.md).
 
 Plano: [integração PostgreSQL](plans/2026-11-17-integracao-postgresql.md).
 
@@ -43,9 +44,9 @@ Plano: [integração PostgreSQL](plans/2026-11-17-integracao-postgresql.md).
 
 Plano: [QA manual de catálogo e isolamento](plans/2026-11-17-qa-catalogo-isolamento.md).
 
-Correção pendente identificada pelo QA:
+Correção identificada pelo QA:
 
-- [ ] **P2 — Distinguir erro ao consultar o catálogo de uma lista de jogos já avaliada.** Em falha de `GET /games`, `SwipeScreen` apresenta a mensagem de conclusão normal. Exibir o estado de erro e uma ação de nova tentativa; ver [relatório](reports/2026-11-18-catalogo-offline-mostrado-como-vazio.md).
+- [x] **P2 — Distinguir erro ao consultar o catálogo de uma lista de jogos já avaliada.** A aba Avaliar exibe o erro e oferece nova tentativa no mesmo modo de consulta. Dois testes de widget reproduziram o defeito antes da correção e passaram depois. Consulte o [relatório](reports/2026-11-18-catalogo-offline-mostrado-como-vazio.md).
 
 ### P3 — Release Android
 

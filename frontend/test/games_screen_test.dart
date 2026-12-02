@@ -89,46 +89,13 @@ void main() {
     });
   });
 
-  testWidgets('mostra jogos compatíveis vazios e convites sem itens', (
-    tester,
-  ) async {
+  testWidgets('mostra jogos compatíveis vazios', (tester) async {
     final api = gamesScreenApi();
-
     await api.run(() async {
       await tester.pumpWidget(const MaterialApp(home: GamesScreen()));
       await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('Nenhum jogo compatível encontrado ainda'),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.textContaining('Convites'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Nenhum convite recebido no momento.'), findsOneWidget);
-      expect(find.text('Nenhum convite enviado ainda.'), findsOneWidget);
-    });
-  });
-
-  testWidgets('mostra erro de convites sem esconder estados vazios', (
-    tester,
-  ) async {
-    final api = gamesScreenApi(
-      override: (request) =>
-          request.url.path == '/play-invites/$screenTestUserId/received'
-              ? jsonScreenResponse({'message': 'offline'}, status: 500)
-              : null,
-    );
-
-    await api.run(() async {
-      await tester.pumpWidget(const MaterialApp(home: GamesScreen()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Convites'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Não foi possível carregar convites.'), findsOneWidget);
-      expect(find.text('Nenhum convite recebido no momento.'), findsOneWidget);
+      expect(find.textContaining('Nenhum jogo compatível encontrado ainda'), findsOneWidget);
+      expect(find.text('Convites'), findsNothing);
     });
   });
 
@@ -178,81 +145,6 @@ void main() {
     });
   });
 
-  for (final action in ['Aceitar', 'Recusar']) {
-    testWidgets('atualiza o convite recebido após $action', (tester) async {
-      final receivedInvite = screenInvite();
-      final endpoint = action == 'Aceitar' ? 'accept' : 'reject';
-      final api = gamesScreenApi(
-        receivedInvites: [receivedInvite],
-        override: (request) {
-          if (request.method == 'PUT' &&
-              request.url.path == '/play-invites/90/$endpoint') {
-            receivedInvite['status'] =
-                action == 'Aceitar' ? 'ACCEPTED' : 'REJECTED';
-            return jsonScreenResponse(receivedInvite);
-          }
-          return null;
-        },
-      );
-
-      await api.run(() async {
-        await tester.pumpWidget(const MaterialApp(home: GamesScreen()));
-        await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Convites'));
-        await tester.pumpAndSettle();
-        expect(find.text('Portal 2'), findsOneWidget);
-
-        await tester.tap(find.text(action));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.textContaining(
-            action == 'Aceitar' ? 'Status: Aceito' : 'Status: Recusado',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          api.requests.any((request) => request.url.path == '/play-invites/90/$endpoint'),
-          isTrue,
-        );
-      });
-    });
-  }
-
-  for (final action in ['Aceitar', 'Recusar']) {
-    testWidgets('mantém convite pendente e mostra erro ao $action falhar', (
-      tester,
-    ) async {
-      final endpoint = action == 'Aceitar' ? 'accept' : 'reject';
-      final errorText = action == 'Aceitar'
-          ? 'Não foi possível aceitar o convite.'
-          : 'Não foi possível recusar o convite.';
-      final api = gamesScreenApi(
-        receivedInvites: [screenInvite()],
-        override: (request) =>
-            request.method == 'PUT' &&
-                    request.url.path == '/play-invites/90/$endpoint'
-                ? jsonScreenResponse({'message': 'offline'}, status: 500)
-                : null,
-      );
-
-      await api.run(() async {
-        await tester.pumpWidget(const MaterialApp(home: GamesScreen()));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Convites'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text(action));
-        await tester.pumpAndSettle();
-
-        expect(find.text(errorText), findsOneWidget);
-        expect(find.textContaining('Status: Pendente'), findsOneWidget);
-        expect(find.text(action), findsOneWidget);
-        expect(find.text('Convite para jogar aceito.'), findsNothing);
-        expect(find.text('Convite para jogar recusado.'), findsNothing);
-      });
-    });
-  }
 
   testWidgets('envia convite a amigo interessado e mostra status', (
     tester,
@@ -301,11 +193,6 @@ void main() {
         isTrue,
       );
 
-      await tester.tap(find.text('Convites'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Portal 2'), findsOneWidget);
-      expect(find.text('Para: Bia'), findsOneWidget);
     });
   });
 
@@ -322,6 +209,32 @@ void main() {
 
       expect(find.text('Portal 2'), findsOneWidget);
       expect(find.byIcon(Icons.games), findsOneWidget);
+    });
+  });
+
+  testWidgets('mostra o aceito antes de um convite recusado do mesmo jogo', (tester) async {
+    final api = gamesScreenApi(
+      games: [screenCompatibleGame()],
+      interestedFriendsByGame: {
+        screenTestGameId: [screenInterestedFriend()],
+      },
+      sentInvites: [
+        for (final (id, status) in [(90, 'REJECTED'), (91, 'ACCEPTED')])
+          screenInvite(
+            id: id,
+            senderId: screenTestUserId,
+            receiverId: screenTestFriendId,
+            status: status,
+          ),
+      ],
+    );
+    await api.run(() async {
+      await tester.pumpWidget(const MaterialApp(home: GamesScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Portal 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Convite aceito'), findsOneWidget);
+      expect(find.text('Convite recusado'), findsNothing);
     });
   });
 

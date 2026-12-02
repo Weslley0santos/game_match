@@ -18,13 +18,15 @@ Não há evidência de Playwright, Cypress, outra ferramenta E2E, configuração
 Os fluxos abaixo foram identificados nas telas, serviços e controladores presentes. O inventário de cobertura atual está em [test-inventory.md](test-inventory.md).
 
 1. **Cadastro e login:** validar nome de usuário e senha, negar duplicatas com diferença de caixa, autenticar com as credenciais novas, guardar a sessão e entrar na navegação principal. Verificar a migração de contas anteriores e acesso a uma rota protegida com o JWT.
-2. **Avaliação de jogos:** carregar jogos, registrar dislike/like/favorito e refletir as avaliações no estado exibido.
+2. **Avaliação de jogos:** carregar jogos, avaliar por gesto ou botão e avançar após confirmação. Verificar as três direções, cancelamento, retorno do cartão ao centro, indicador de envio, bloqueio de envios simultâneos e recuperação após falha.
 3. **Amizades:** enviar solicitação, consultar pendentes, aceitar/rejeitar e consultar amigos.
 4. **Compatibilidade:** comparar interesses e mostrar jogos compatíveis e amigos interessados.
-5. **Convites para jogar:** permitir envio conforme regra de amizade, listar recebidos/enviados e aceitar/rejeitar convites pendentes.
+5. **Convites para jogar:** permitir envio conforme regra de amizade, listar recebidos/enviados e aceitar/rejeitar convites pendentes. Conferir o estado em Jogos em comum ao trocar de aba antes de a resposta ser confirmada.
 6. **Catálogo e administração:** consultar jogos e restringir criação, busca e importação da IGDB a administradores.
 7. **Isolamento por usuário:** impedir acesso ou alteração de dados de outra conta nas rotas autenticadas.
 8. **Inicialização local:** iniciar frontend e backend com configurações válidas e informar indisponibilidades de banco/serviços externos. A inicialização é documentada; sua cobertura automatizada não foi confirmada.
+9. **Perfil e navegação:** conferir jogos avaliados e filtros da sessão atual, atualização ao retornar ao Perfil, logout e troca de conta. Abrir Convites diretamente na barra, inclusive quando Jogos em comum falhar. Verificar os atalhos de Avaliar e a troca de abas com uma requisição atrasada.
+10. **Chat entre amigos:** abrir pelo botão Conversar ou pela prévia no Chat, enviar texto e atualizar o histórico. Verificar paginação, reenvio sem duplicação, pausa das consultas em segundo plano e bloqueio de leitura ou envio quando a amizade deixa de estar aceita. Confirmar que uma terceira conta não recebe o histórico nem a prévia da conversa.
 
 ## Regras confirmadas de descoberta e compartilhamento
 

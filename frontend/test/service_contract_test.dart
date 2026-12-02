@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:game_match/core/config/api_config.dart';
 import 'package:game_match/core/session/user_session.dart';
 import 'package:game_match/data/services/friendship_service.dart';
+import 'package:game_match/data/services/chat_service.dart';
 import 'package:game_match/data/services/match_service.dart';
 import 'package:game_match/data/services/play_invite_service.dart';
 import 'package:game_match/data/services/rating_service.dart';
@@ -101,6 +102,37 @@ void main() {
       ),
       throwsA(isA<UsernameUnavailableException>()),
     );
+  });
+
+  test('RatingService.getMyRatedGames reads the token owner and decodes game fields', () async {
+    late http.Request sent;
+    final result = await http.runWithClient(
+      () => RatingService().getMyRatedGames(),
+      () => MockClient((request) async {
+        sent = request;
+        return http.Response(
+          jsonEncode([
+            {
+              'gameId': 34,
+              'gameTitle': 'Portal 2',
+              'type': 'FAVORITE',
+              'gameImageUrl': null,
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    expect(sent.method, 'GET');
+    expect(sent.url.path, '/ratings/me/games');
+    expect(sent.url.queryParameters, isEmpty);
+    expect(sent.headers['authorization'], 'Bearer contract-test-token');
+    expect(result, hasLength(1));
+    expect(result.single.id, 34);
+    expect(result.single.title, 'Portal 2');
+    expect(result.single.rating.apiValue, 'FAVORITE');
+    expect(result.single.imageUrl, isNull);
   });
 
   const rating = {'id': 91, 'userId': 12, 'gameId': 34, 'type': 'LIKE'};
@@ -418,6 +450,34 @@ void main() {
       }),
     );
     expect(sent.headers, isNot(contains('authorization')));
+  });
+
+  test('chat service uses paged authenticated endpoints and stable client key', () async {
+    final service = ChatService();
+    late http.Request first, second, third, fourth;
+    final result = await http.runWithClient(() async {
+      final page = await service.getMessages(78);
+      await service.getMessages(78, beforeId: 23);
+      await service.sendMessage(78, clientMessageId: 'abc', text: 'Oi');
+      final conversations = await service.getConversations();
+      return (page, conversations);
+    }, () => MockClient((request) async {
+      if (request.method == 'POST') { first = request; return http.Response('{"id":1,"senderId":12,"text":"Oi","sentAt":"2026-12-01T12:00:00Z"}', 201); }
+      if (request.url.path.endsWith('/conversations')) { fourth = request; return http.Response('[]', 200); }
+      if (request.url.queryParameters.isNotEmpty) { third = request; return http.Response('{"messages":[],"nextBeforeId":null}', 200); }
+      second = request;
+      return http.Response('{"messages":[],"nextBeforeId":null}', 200);
+    }));
+    expect(second.url.path, '/chat/with/78/messages');
+    expect(second.url.queryParameters, isEmpty);
+    expect(third.url.queryParameters, {'beforeId': '23'});
+    expect(first.url.path, '/chat/with/78/messages');
+    expect(first.method, 'POST');
+    expect(jsonDecode(first.body), {'clientMessageId': 'abc', 'text': 'Oi'});
+    expect(first.headers['authorization'], 'Bearer contract-test-token');
+    expect(fourth.url.path, '/chat/conversations');
+    expect(result.$1.messages, isEmpty);
+    expect(result.$2, isEmpty);
   });
 }
 

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 class ActionButtons extends StatelessWidget {
-  final VoidCallback onLike;
-  final VoidCallback onDislike;
-  final VoidCallback onFavorite;
+  final VoidCallback? onLike;
+  final VoidCallback? onDislike;
+  final VoidCallback? onFavorite;
 
   const ActionButtons({
     super.key,
@@ -71,10 +71,11 @@ class ActionButtons extends StatelessWidget {
   Widget _buildButton({
     required IconData icon,
     required Color color,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
     required String tooltip,
     double size = 55,
   }) {
+    final buttonColor = onTap == null ? Colors.grey : color;
     return Tooltip(
       message: tooltip,
       child: GestureDetector(
@@ -85,16 +86,16 @@ class ActionButtons extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.black,
             shape: BoxShape.circle,
-            border: Border.all(color: color, width: 2),
+            border: Border.all(color: buttonColor, width: 2),
             boxShadow: [
               BoxShadow(
-                color: color.withOpacity(0.3),
+                color: buttonColor.withOpacity(0.3),
                 blurRadius: 10,
                 spreadRadius: 1,
               ),
             ],
           ),
-          child: Icon(icon, color: color, size: 26),
+          child: Icon(icon, color: buttonColor, size: 26),
         ),
       ),
     );

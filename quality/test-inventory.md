@@ -4,8 +4,10 @@
 
 - **Fato observado:** aparece em arquivo, configuração ou documentação inspecionada.
 - **Não confirmado:** não foi possível concluir apenas pela inspeção; não significa necessariamente que não exista fora do repositório ou em ambiente externo.
-- Última execução agregada registrada: em 2026-11-22, `.\test.ps1` passou com 82 testes Maven e 94 Flutter. O Maven apontou para o PostgreSQL isolado `game_match_test`.
+- Última execução agregada registrada em 2026-12-01: `./test.ps1` passou com 91 testes Maven e 126 Flutter. O Maven usou o PostgreSQL isolado `game_match_test`. [Relatório CH-Q1](reports/2026-12-01-ch-q1.md)
+- Após as correções da revisão em 2026-12-01, `flutter test --no-pub` passou com 117 testes.
 - Os 43 testes de contrato Flutter também passaram em execução direcionada com `API_BASE_URL` definida.
+- Em 2026-11-23, a suíte Flutter passou com 106 testes na implementação dos gestos de avaliação.
 
 ## Tecnologias e organização
 
@@ -13,7 +15,7 @@
 | --- | --- |
 | Frontend | Flutter/Dart; aplicação em `frontend/lib/`; testes em `frontend/test/`; dependências de desenvolvimento `flutter_test` e `flutter_lints` em `frontend/pubspec.yaml`. |
 | Backend | Java 21 e Spring Boot 4.0.6 em `backend/pom.xml`; testes em `backend/src/test/java/`; dependências de teste Spring Data JPA e WebMVC. Os testes usam JUnit Jupiter, Mockito, AssertJ e MockMvc. |
-| Persistência | PostgreSQL e Flyway configurados no backend, com migrações `V1` a `V4`. |
+| Persistência | PostgreSQL e Flyway configurados no backend, com migrações `V1` a `V5`. |
 | Ambiente local | `start-dev.ps1` inicia backend e Flutter Web e verifica disponibilidade HTTP; não executa as suítes de teste. `docker-compose.yml` declara PostgreSQL e backend. |
 
 ## Testes encontrados
@@ -23,14 +25,20 @@
 | Arquivo | Casos observados |
 | --- | --- |
 | `frontend/test/game_card_test.dart` | 2 casos: URL de capa IGDB convertida para resolução alta e imagem configurada com `BoxFit.contain`. |
-| `frontend/test/games_screen_test.dart` | 14 casos: cabeçalho; estados de compatibilidade e convites; amigos interessados; aceitar/recusar e enviar convites; fallback da capa. |
+| `frontend/test/games_screen_test.dart` | 10 casos: cabeçalho, estados de compatibilidade, amigos interessados, envio de convites, precedência de estado e fallback da capa. |
+| `frontend/test/invites_screen_test.dart` | 6 casos: recebidos e enviados, aceite e recusa, falha de resposta, recarga independente, bloqueio durante PUT e recuperação após conflito. |
+| `frontend/test/profile_screen_test.dart` | 3 casos: nome, saída, filtros locais, fallback de capa ausente, vazio e retentativa. |
+| `frontend/test/main_navigation_test.dart` | 4 casos: cinco destinos em viewport de celular, Amigos como rota, abertura de chat, atualização do Perfil, logout e troca de conta. |
+| `frontend/test/chat_screen_test.dart` e `frontend/test/chat_history_test.dart` | 5 casos: envio, reenvio com o mesmo UUID, histórico por cursor, deduplicação, bloqueio por perda de acesso e pausa/retomada do polling. |
+| `frontend/test/conversations_screen_test.dart` e `frontend/test/chat_navigation_flow_test.dart` | Lista de conversas e atualização da prévia depois de enviar pelo atalho Amigos, com HTTP simulado. |
+| `frontend/test/invites_profile_flow_test.dart` | 2 casos com HTTP simulado: envio pelo detalhe e conferência em Convites → Enviados e atualização do detalhe quando a resposta ao convite chega após troca de aba. |
 | `frontend/test/friends_screen_test.dart` | 11 casos: carregamento/erro/vazio, busca, envio/falha e aceite/recusa de solicitações, compatibilidade e envio de convite. |
 | `frontend/test/widget_test.dart` | Verifica que a tela inicial exibe o campo de nome de usuário, o campo de senha e o botão Entrar. |
 | `frontend/test/auth_validation_test.dart` | Valida nome de usuário obrigatório, formato e limites, além de senha obrigatória e limite em bytes de UTF-8. |
 | `frontend/test/auth_form_validation_test.dart` | Cobre formulários, validação, duplicata, retorno após cadastro, criação de sessão e mensagens de login para 401, 429, timeout e 5xx. |
-| `frontend/test/service_contract_test.dart` | Cobre contratos HTTP de cadastro, login, avaliações, amizades, compatibilidade e convites com `MockClient`, além de método, caminho, payload, resposta e falhas conforme o cenário. |
+| `frontend/test/service_contract_test.dart` | Cobre contratos HTTP de cadastro, login, avaliações, amizades, compatibilidade e convites com `MockClient`. Inclui `GET /ratings/me/games` autenticado, com capa nula. |
 | `frontend/test/swipe_controller_test.dart` | 7 testes: filtra avaliações anteriores, reinicia incluindo avaliados, sinaliza falha de carregamento e recupera após nova consulta, envia os três tipos de avaliação e preserva estado após falha de gravação. |
-| `frontend/test/swipe_screen_test.dart` | 2 testes de widget: estado de erro e nova tentativa após falha de catálogo, recuperação do catálogo e preservação do modo de reinício e da conclusão real. |
+| `frontend/test/swipe_screen_test.dart` | 14 testes de widget: três gestos e diagonal em viewport de celular, prévia, cancelamento, envio único, retomada após falha, botões, detalhes e recuperação do catálogo. |
 
 Tipos confirmados: testes de widget/apresentação, testes unitários de validadores e controller e contratos HTTP simulados. Não há integração real ou E2E Flutter identificada.
 
@@ -49,9 +57,10 @@ Tipos confirmados: testes de widget/apresentação, testes unitários de validad
 | `service/IgdbGameServiceTest.java` | 1: corpo de busca filtra categoria de jogo principal e versões. |
 | `config/IgdbPropertiesTest.java` | 1: remoção de espaços e aspas das credenciais IGDB. |
 | `config/GameSearchSecurityTest.java` | 3: busca IGDB retorna 401 para anônimo, 403 para usuário comum e 200 para administrador. |
-| `config/AuthorizationBoundaryTest.java` | 15: nega rotas protegidas sem token; barra leitura, alteração, listagem e exclusão de avaliações alheias; impede leitura de amizades e aceite/rejeição de pedidos alheios; bloqueia listagem, aceite/rejeição de convites alheios; protege os três endpoints de compatibilidade por conta; restringe criação/importação de jogos a administradores. Verifica ausência de escrita/consulta em recusas selecionadas. |
+| `config/AuthorizationBoundaryTest.java` | 17 casos: nega rotas protegidas sem token, incluindo os jogos avaliados do Perfil, protege dados de outra conta e ações de administração, e verifica ausência de escrita em recusas selecionadas. |
 | `integration/PostgresTestDatabaseGuardTest.java` | 3: aceita apenas a URL exata de `game_match_test`; rejeita URL ausente, banco de desenvolvimento e variação inesperada. |
-| `integration/PostgresPersistenceIntegrationTest.java` | Confirma conexão e migrações V1–V4, unicidade de nome de usuário, cadastro e login com hash e JWT, persistência dos fluxos principais, FKs existentes e retornos 404/401 do `POST /ratings` via MockMvc com banco real. Cada caso usa transação revertida. |
+| `integration/PostgresPersistenceIntegrationTest.java` | 14 casos em transações revertidas no PostgreSQL, incluindo migrações, FKs, autenticação, histórico por conta, avaliações legadas e fluxo de convites com duas contas e filtro JWT real. |
+| `integration/ChatPersistenceIntegrationTest.java` | 5 casos com JWT real e PostgreSQL: amizade aceita, isolamento entre pares, consulta de conversas, paginação, validação e idempotência em concorrência. |
 | `integration/PostgresRatingMigrationTest.java` | 3: aplica V3 em esquema vazio, preserva avaliações no upgrade V2→V3 e confirma reversão integral quando existe avaliação órfã, seguida de reaplicação após restaurar a referência no esquema descartável. |
 | `integration/PostgresUsernameMigrationTest.java` | Verifica a V4 num esquema descartável com contas anteriores e confirma preenchimento, formato, obrigatoriedade, unicidade e preservação dos dados e vínculos. |
 

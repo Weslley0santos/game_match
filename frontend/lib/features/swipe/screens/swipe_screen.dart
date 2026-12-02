@@ -1,21 +1,41 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/session/user_session.dart';
+import '../../../data/models/game_model.dart';
 import '../../navegation/widgets/main_navegation.dart';
 import '../controllers/swipe_controller.dart';
 import '../widgets/action_buttons.dart';
 import '../widgets/game_card.dart';
 
+enum _SwipeRating {
+  like('Gostei', Colors.green),
+  dislike('Não gostei', Colors.red),
+  favorite('Quero jogar', Colors.amber);
+
+  const _SwipeRating(this.label, this.color);
+
+  final String label;
+  final Color color;
+}
+
 class SwipeScreen extends StatefulWidget {
-  const SwipeScreen({super.key});
+  const SwipeScreen({super.key, this.onShowSharedGames});
+
+  final VoidCallback? onShowSharedGames;
 
   @override
   State<SwipeScreen> createState() => _SwipeScreenState();
 }
 
 class _SwipeScreenState extends State<SwipeScreen> {
+  static const _swipeThreshold = 72.0;
+  static const _returnDuration = Duration(milliseconds: 180);
+
   final controller = SwipeController();
   bool _includeRatedGames = false;
+  bool _isDragging = false;
+  bool _isSubmitting = false;
+  Offset _dragOffset = Offset.zero;
 
   @override
   void initState() {
@@ -43,31 +63,120 @@ class _SwipeScreenState extends State<SwipeScreen> {
     }
   }
 
-  void openTab(int index) {
+  void openTab(MainTab tab) {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => MainNavigation(initialIndex: index),
+        builder: (context) => MainNavigation(initialTab: tab),
       ),
     );
   }
 
-  Future<void> registerRating(Future<void> Function(int userId) action) async {
+  Future<void> _registerRating(_SwipeRating rating) async {
     final userId = UserSession.userId;
-    if (userId == null) return;
+    if (userId == null || _isSubmitting) return;
 
+    setState(() {
+      _isSubmitting = true;
+      _isDragging = false;
+      _dragOffset = Offset.zero;
+    });
+    final action = switch (rating) {
+      _SwipeRating.like => controller.likeGame,
+      _SwipeRating.dislike => controller.dislikeGame,
+      _SwipeRating.favorite => controller.favoriteGame,
+    };
     try {
       await action(userId);
-      if (!mounted) return;
-      setState(() {});
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Não foi possível registrar a avaliação."),
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
+  }
+
+  _SwipeRating? get _dragRating {
+    if (_dragOffset == Offset.zero) return null;
+    if (_dragOffset.dx.abs() >= _dragOffset.dy.abs()) {
+      return _dragOffset.dx > 0 ? _SwipeRating.like : _SwipeRating.dislike;
+    }
+    return _dragOffset.dy < 0 ? _SwipeRating.favorite : null;
+  }
+
+  void _startDrag(DragStartDetails _) {
+    if (_isSubmitting) return;
+    setState(() {
+      _isDragging = true;
+      _dragOffset = Offset.zero;
+    });
+  }
+
+  void _updateDrag(DragUpdateDetails details) {
+    if (!_isDragging) return;
+    setState(() => _dragOffset += details.delta);
+  }
+
+  void _endDrag(DragEndDetails _) {
+    if (!_isDragging) return;
+    final rating = _dragRating;
+    if (rating == null ||
+        (_dragOffset.dx.abs() < _swipeThreshold &&
+            _dragOffset.dy.abs() < _swipeThreshold)) {
+      _cancelDrag();
+      return;
+    }
+    _registerRating(rating);
+  }
+
+  void _cancelDrag() {
+    if (!_isDragging) return;
+    setState(() {
+      _isDragging = false;
+      _dragOffset = Offset.zero;
+    });
+  }
+
+  Widget _buildSwipeCard(GameModel game) {
+    final rating = _dragRating;
+    return GestureDetector(
+      onPanStart: _startDrag,
+      onPanUpdate: _updateDrag,
+      onPanEnd: _endDrag,
+      onPanCancel: _cancelDrag,
+      child: AnimatedContainer(
+        key: ValueKey(game.id),
+        duration: _isDragging ? Duration.zero : _returnDuration,
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(_dragOffset.dx, _dragOffset.dy, 0),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            GameCard(game: game),
+            if (rating != null)
+              Align(
+                alignment: const Alignment(0, -0.4),
+                child: IgnorePointer(
+                  child: Chip(
+                    label: Text(
+                      rating.label,
+                      style: TextStyle(color: rating.color),
+                    ),
+                    backgroundColor: Colors.black87,
+                    side: BorderSide(color: rating.color, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -134,7 +243,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => openTab(2),
+                    onPressed: widget.onShowSharedGames ?? () => openTab(MainTab.sharedGames),
                     child: const Text('Ver jogos compatíveis'),
                   ),
                 ),
@@ -142,7 +251,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () => openTab(1),
+                    onPressed: () => MainNavigation.openFriends(context),
                     child: const Text('Ver amigos'),
                   ),
                 ),
@@ -178,7 +287,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               SizedBox(
                 width: 220,
                 child: ElevatedButton(
-                  onPressed: () => openTab(2),
+                  onPressed: widget.onShowSharedGames ?? () => openTab(MainTab.sharedGames),
                   child: const Text('Ver jogos compatíveis'),
                 ),
               ),
@@ -186,7 +295,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
               SizedBox(
                 width: 220,
                 child: ElevatedButton(
-                  onPressed: () => openTab(1),
+                  onPressed: () => MainNavigation.openFriends(context),
                   child: const Text('Ver amigos'),
                 ),
               ),
@@ -217,6 +326,7 @@ class _SwipeScreenState extends State<SwipeScreen> {
         ),
       );
     }
+    final canRateWithButtons = !_isDragging && !_isSubmitting;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -231,11 +341,26 @@ class _SwipeScreenState extends State<SwipeScreen> {
               style: TextStyle(color: Colors.white70, fontSize: 14),
             ),
           ),
-          GameCard(game: game),
+          _buildSwipeCard(game),
+          if (_isSubmitting)
+            const Positioned(
+              top: 0,
+              left: 16,
+              right: 16,
+              child: LinearProgressIndicator(
+                semanticsLabel: 'Enviando avaliação',
+              ),
+            ),
           ActionButtons(
-            onDislike: () => registerRating(controller.dislikeGame),
-            onLike: () => registerRating(controller.likeGame),
-            onFavorite: () => registerRating(controller.favoriteGame),
+            onDislike: canRateWithButtons
+                ? () => _registerRating(_SwipeRating.dislike)
+                : null,
+            onLike: canRateWithButtons
+                ? () => _registerRating(_SwipeRating.like)
+                : null,
+            onFavorite: canRateWithButtons
+                ? () => _registerRating(_SwipeRating.favorite)
+                : null,
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 package com.gamematch.backend.controller;
 
 import com.gamematch.backend.dto.RatingRequest;
+import com.gamematch.backend.dto.RatedGameResponse;
 import com.gamematch.backend.model.Rating;
 import com.gamematch.backend.repository.RatingRepository;
 import com.gamematch.backend.service.CurrentUserService;
@@ -78,6 +79,11 @@ public class RatingController {
     public List<Rating> getByUser(@PathVariable Long userId) {
         requireCurrentUser(userId);
         return repository.findByUserId(userId);
+    }
+
+    @GetMapping("/me/games")
+    public List<RatedGameResponse> getMyRatedGames() {
+        return repository.findRatedGamesByUserId(currentUser.requireUserId());
     }
 
     private Rating requireOwned(Long id) {

@@ -3,10 +3,24 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/config/api_config.dart';
+import '../models/rated_game.dart';
 import 'api_service_helper.dart';
 
 class RatingService {
   final String baseUrl = "${ApiConfig.baseUrl}/ratings";
+
+  Future<List<RatedGame>> getMyRatedGames() async {
+    final response = await ApiServiceHelper.request(
+      () => http.get(
+        Uri.parse('$baseUrl/me/games'),
+        headers: ApiServiceHelper.authHeaders,
+      ),
+    );
+    return ApiServiceHelper.decodeList(response)
+        .cast<Map<String, dynamic>>()
+        .map(RatedGame.fromJson)
+        .toList();
+  }
 
   Future<void> sendRating({
     required int gameId,

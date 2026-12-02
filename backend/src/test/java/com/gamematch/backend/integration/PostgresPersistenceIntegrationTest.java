@@ -10,6 +10,7 @@ import com.gamematch.backend.dto.RatingRequest;
 import com.gamematch.backend.dto.RegistrationRequest;
 import com.gamematch.backend.model.Game;
 import com.gamematch.backend.model.FriendshipStatus;
+import com.gamematch.backend.model.Friendship;
 import com.gamematch.backend.model.PlayInviteStatus;
 import com.gamematch.backend.model.Rating;
 import com.gamematch.backend.model.RatingType;
@@ -25,7 +26,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,6 +36,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,9 +51,14 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ContextConfiguration(initializers = PostgresTestDatabaseGuard.class)
 @Transactional
 class PostgresPersistenceIntegrationTest {
@@ -66,6 +76,8 @@ class PostgresPersistenceIntegrationTest {
     @Autowired private MatchController matchController;
     @Autowired private UserController userController;
     @Autowired private JwtDecoder jwtDecoder;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private MockMvc mockMvc;
 
     private User sender;
     private User receiver;
@@ -112,6 +124,58 @@ class PostgresPersistenceIntegrationTest {
 
         User duplicate = user("Duplicate", sender.getUsername());
         assertThrows(DataAccessException.class, () -> userRepository.saveAndFlush(duplicate));
+    }
+
+    @Test
+    void listsOnlyCurrentUsersLatestRatingPerGameInDescendingRatingIdOrder() throws Exception {
+        Game secondGame = gameRepository.saveAndFlush(new Game(
+                "Second Game " + UUID.randomUUID(), "Puzzle", "Description", null, null, List.of()
+        ));
+        Game thirdGame = gameRepository.saveAndFlush(new Game(
+                "Third Game " + UUID.randomUUID(), "Action", "Description", null, null, List.of()
+        ));
+        ratingRepository.saveAndFlush(new Rating(sender.getId(), game.getId(), RatingType.LIKE));
+        ratingRepository.saveAndFlush(new Rating(receiver.getId(), game.getId(), RatingType.DISLIKE));
+        ratingRepository.saveAndFlush(new Rating(sender.getId(), secondGame.getId(), RatingType.FAVORITE));
+        ratingRepository.saveAndFlush(new Rating(sender.getId(), thirdGame.getId(), RatingType.LIKE));
+        ratingRepository.saveAndFlush(new Rating(sender.getId(), game.getId(), RatingType.DISLIKE));
+        ratingRepository.saveAndFlush(new Rating(sender.getId(), game.getId(), null));
+        entityManager.flush();
+        entityManager.clear();
+
+        setCurrentUser(sender.getId());
+        var senderResponse = MockMvcBuilders.standaloneSetup(ratingController).build()
+                .perform(get("/ratings/me/games"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(senderResponse.contains("\"gameId\":" + game.getId()));
+        assertTrue(senderResponse.contains("\"gameTitle\":\"" + game.getTitle() + "\""));
+        assertTrue(senderResponse.contains("\"gameImageUrl\":\"https://example.test/cover.png\""));
+        assertTrue(senderResponse.contains("\"type\":\"DISLIKE\""));
+        assertTrue(senderResponse.contains("\"type\":\"FAVORITE\""));
+        assertTrue(senderResponse.contains("\"type\":\"LIKE\""));
+        assertTrue(!senderResponse.contains("\"type\":null"));
+        assertTrue(senderResponse.contains("\"gameImageUrl\":null"));
+        assertTrue(senderResponse.indexOf("\"gameId\":" + game.getId())
+                < senderResponse.indexOf("\"gameId\":" + thirdGame.getId()));
+        assertTrue(senderResponse.indexOf("\"gameId\":" + thirdGame.getId())
+                < senderResponse.indexOf("\"gameId\":" + secondGame.getId()));
+        assertEquals(3, senderResponse.split("\\\"gameId\\\":").length - 1);
+
+        setCurrentUser(receiver.getId());
+        var receiverResponse = MockMvcBuilders.standaloneSetup(ratingController).build()
+                .perform(get("/ratings/me/games"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals("[{\"gameId\":" + game.getId() + ",\"gameTitle\":\"" + game.getTitle()
+                + "\",\"gameImageUrl\":\"https://example.test/cover.png\",\"type\":\"DISLIKE\"}]",
+                receiverResponse);
+
+        setCurrentUser(-500L);
+        MockMvcBuilders.standaloneSetup(ratingController).build()
+                .perform(get("/ratings/me/games"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json("[]"));
     }
 
     @Test
@@ -208,6 +272,77 @@ class PostgresPersistenceIntegrationTest {
         entityManager.clear();
         assertEquals(PlayInviteStatus.ACCEPTED,
                 playInviteRepository.findById(pendingInvite.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void authenticatedAccountsKeepRatingsAndInviteTransitionsIsolated() throws Exception {
+        String password = "integration-test-password";
+        sender.setPassword(passwordEncoder.encode(password));
+        receiver.setPassword(passwordEncoder.encode(password));
+        userRepository.saveAndFlush(sender);
+        userRepository.saveAndFlush(receiver);
+        String senderToken = userController.login(new LoginRequest(sender.getUsername(), password)).accessToken();
+        String receiverToken = userController.login(new LoginRequest(receiver.getUsername(), password)).accessToken();
+
+        mockMvc.perform(get("/ratings/me/games"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/ratings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gameId\":%d,\"type\":\"LIKE\"}".formatted(game.getId())))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/ratings")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gameId\":%d,\"type\":\"FAVORITE\"}".formatted(game.getId())))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/ratings/me/games")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].gameId").value(game.getId()))
+                .andExpect(jsonPath("$[0].gameTitle").value(game.getTitle()))
+                .andExpect(jsonPath("$[0].type").value("FAVORITE"))
+                .andExpect(jsonPath("$[0].gameImageUrl").value("https://example.test/cover.png"));
+        mockMvc.perform(get("/ratings/me/games")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + receiverToken))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+
+        friendshipRepository.saveAndFlush(new Friendship(sender, receiver, FriendshipStatus.ACCEPTED));
+        String inviteResponse = mockMvc.perform(post("/play-invites")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken)
+                        .param("receiverId", receiver.getId().toString())
+                        .param("gameId", game.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.senderId").value(sender.getId()))
+                .andExpect(jsonPath("$.receiverId").value(receiver.getId()))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        long inviteId = ((Number) com.jayway.jsonpath.JsonPath.read(inviteResponse, "$.id")).longValue();
+
+        mockMvc.perform(get("/play-invites/{userId}/received", receiver.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + receiverToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].senderId").value(sender.getId()))
+                .andExpect(jsonPath("$[0].receiverId").value(receiver.getId()))
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+        mockMvc.perform(get("/play-invites/{userId}/sent", sender.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + receiverToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/play-invites/{inviteId}/accept", inviteId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/play-invites/{inviteId}/accept", inviteId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + receiverToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+        mockMvc.perform(get("/play-invites/{userId}/sent", sender.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + senderToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("ACCEPTED"));
     }
 
     @Test
